@@ -7,17 +7,19 @@ All presets live in [common/models.sh](../common/models.sh) and are shared acros
 | `inkling2-small` | Inkling-2-Small (594B / 17B active) | `UD-Q4_K_XL` | 330 GiB (354 GB) | ~384 GB | 131,072 | Bit-exact native NVFP4 experts; verified on LUMI `standard-g` |
 | `inkling2-small-q8` | Inkling-2-Small (594B / 17B active) | `Q8_0` | 387 GB | ~420 GB | 131,072 | Bit-exact native NVFP4 experts + 8-bit rest |
 | `inkling2-mini` | Inkling-2-Mini (26.4B / 5.4B active, looped) | `UD-Q8_K_XL` | 21 GB | ~32 GB | 131,072 | Single GPU or Apple Silicon Mac |
+| `deepseek-v4.1-flash` | DeepSeek-V4.1-Flash-1017 (MoE + Engram) | `UD-Q8_K_XL` + `Q6_K` Engram | 473 + 151 GiB | ~384 GB + 160 GB RAM/NVMe | 131,072 | Needs local NVMe or `/dev/shm` for fast `--ple` Engram reads (~1.3 t/s on Lustre) |
 | `glm-flash` | GLM-5.3-Flash (320B MoE) | `Q8_0` | 318 GB | ~384 GB | 131,072 | Verified on LUMI `standard-g` |
 | `qwen` | Qwen3.8-27B | `UD-Q8_K_XL` | 30 GB | ~48 GB | 131,072 | Verified on LUMI `small-g` (1 GCD) |
 
-*Note on Inkling 2 DSpark speculative decoding:* `serve_job.sh` supports `LLM_WITH_DRAFT=1`, but Inkling 2 DSpark GGUFs currently hit an upstream tensor-shape check bug (`ggml-org/llama.cpp#33091`, padded vocab 201024 vs unpadded 200058). Drafter presets will be re-enabled once fixed in `llama.cpp`.
+*Note on Inkling 2 DSpark speculative decoding:* `serve_job.sh` supports `LLM_WITH_DRAFT=1`, and a native `Q8_0` DSpark drafter converted with `llama.cpp`'s `convert_hf_to_gguf.py --dspark` loads cleanly (community GGUFs padded to 201024 fail `#33091`). However, on 8× MI250X `-sm layer`, DSpark did not beat plain `rocWMMA` + `-ub 2048` on end-to-end coding agent wall-clock time (see [RUN_ON_LUMI.md](RUN_ON_LUMI.md)).
 
 ## Tuning Knobs
 
 Override defaults with environment variables before invoking `serve.sh`:
 
-- **`LLM_CTX`** — Override context window (e.g. `LLM_CTX=262144 ./serve.sh inkling2-small`).
-- **`LLM_REASONING_EFFORT`** — For Inkling 2 presets: `none`, `minimal`, `low`, `medium` (default), `high`, or `xhigh`. `medium` or `low` keeps interactive tool-calling loops snappy; use `high` for harder architecture/debugging sessions.
+- **`LLM_CTX`** — Override per-slot context window (e.g. `LLM_CTX=262144 ./serve.sh inkling2-small`).
+- **`LLM_PARALLEL`** — Number of concurrent `llama-server` slots (default `1`). Set `LLM_PARALLEL=4` to let `opencode` fan out parallel subagents across multiple slots (total `--ctx-size` scales to `LLM_CTX * LLM_PARALLEL`; Inkling 2's SWA-1024 layers keep 4×128k KV cache at ~17 GiB).
+- **`LLM_REASONING_EFFORT`** — For Inkling 2 presets: `none`, `minimal`, `low` (default, 0.2), `medium` (0.7), `high` (0.9), or `xhigh` (0.99). `low` avoids long thinking blocks on routine tool calls (~1.7×–2.2× faster end-to-end turns); raise to `medium` or `high` for harder architecture/debugging sessions.
 - **`LLM_WITH_DRAFT=1`** — Load the preset's speculative drafter (download first with `./download_model.sh <preset> --with-draft`).
 - **`LLM_EXTRA_ARGS`** — Append arbitrary `llama-server` flags for experiments (e.g. `LLM_EXTRA_ARGS="--ubatch-size 512"`).
 

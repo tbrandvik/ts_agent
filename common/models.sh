@@ -15,7 +15,11 @@
 
 llm_preset() {
     local preset=$1
-    local reasoning=${LLM_REASONING_EFFORT:-medium}
+    # Inkling 2's effort map is non-linear (low=0.2, medium=0.7, high=0.9).
+    # Defaulting to low avoids heavy thinking overhead on routine tool calls
+    # (~1.7x-2.2x faster end-to-end agent turns); set LLM_REASONING_EFFORT=medium
+    # or high for harder planning/debugging sessions.
+    local reasoning=${LLM_REASONING_EFFORT:-low}
 
     MODEL_DRAFT_REPO=""
     MODEL_DRAFT_FILE=""
@@ -36,12 +40,15 @@ llm_preset() {
         MODEL_CTX=${LLM_CTX:-131072}
         MODEL_ARGS=(
             -fa on
+            -ub 2048
+            --no-reasoning-preserve
             --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
             --chat-template-kwargs "{\"reasoning_effort\":\"${reasoning}\"}"
         )
-        # DSpark drafter (needmorevramog/Inkling-2-Small-DSpark-GGUF) is currently
-        # blocked in llama.cpp v1.1.1 by ggml-org/llama.cpp#33091 (vocab padding
-        # check 200058 vs 201024 on markov_w1.weight). Re-enable once fixed.
+        # Note: community Inkling-2-Small DSpark GGUFs padded to 201024 fail
+        # llama.cpp's vocab check (#33091). A native Q8_0 DSpark converted via
+        # convert_hf_to_gguf.py --dspark works, but on 8x MI250X -sm layer it
+        # did not beat plain rocWMMA + -ub 2048 (25.6 vs 25.1 t/s avg decode).
         ;;
     inkling2-small-q8)
         # Inkling-2-Small Q8_0 (~386.5 GB): bit-exact NVFP4 experts + 8-bit rest
@@ -55,12 +62,15 @@ llm_preset() {
         MODEL_CTX=${LLM_CTX:-131072}
         MODEL_ARGS=(
             -fa on
+            -ub 2048
+            --no-reasoning-preserve
             --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
             --chat-template-kwargs "{\"reasoning_effort\":\"${reasoning}\"}"
         )
-        # DSpark drafter (needmorevramog/Inkling-2-Small-DSpark-GGUF) is currently
-        # blocked in llama.cpp v1.1.1 by ggml-org/llama.cpp#33091 (vocab padding
-        # check 200058 vs 201024 on markov_w1.weight). Re-enable once fixed.
+        # Note: community Inkling-2-Small DSpark GGUFs padded to 201024 fail
+        # llama.cpp's vocab check (#33091). A native Q8_0 DSpark converted via
+        # convert_hf_to_gguf.py --dspark works, but on 8x MI250X -sm layer it
+        # did not beat plain rocWMMA + -ub 2048 (25.6 vs 25.1 t/s avg decode).
         ;;
     inkling2-mini)
         # Inkling-2-Mini (26.4B total / 5.4B active looped MoE).
@@ -73,10 +83,35 @@ llm_preset() {
         MODEL_CTX=${LLM_CTX:-131072}
         MODEL_ARGS=(
             -fa on
+            -ub 2048
+            --no-reasoning-preserve
             --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
             --chat-template-kwargs "{\"reasoning_effort\":\"${reasoning}\"}"
         )
         # See note on ggml-org/llama.cpp#33091 before enabling DSpark drafter.
+        ;;
+    deepseek-v4.1-flash)
+        # DeepSeek-V4.1-Flash-1017 (UD-Q8_K_XL): ~330 GiB VRAM across 8x 64 GiB
+        # GPUs + external Q6_K Engram table (151 GiB, TENSOR_READ_LAZY via --ple
+        # so stock llama.cpp v1.1.1 does not hit the MXFP8 f8_e4m3 scale check).
+        # Note: TENSOR_READ_LAZY issues random per-token reads to the Engram
+        # file; on shared parallel filesystems (e.g. Lustre) decode drops to
+        # ~1.3 t/s unless the Engram file is staged to local NVMe or /dev/shm.
+        MODEL_ID=deepseek-v4.1-flash-1017
+        MODEL_REPO=unsloth/DeepSeek-V4.1-Flash-1017-GGUF
+        MODEL_PATTERN='^(UD-Q8_K_XL/|engram/DeepSeek-V4\.1-Flash-1017-engram-Q6_K\.gguf_file$)'
+        MODEL_FILE=UD-Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf
+        MODEL_VRAM_GB=384
+        MODEL_CTX=${LLM_CTX:-131072}
+        MODEL_ARGS=(
+            -fa on
+            -ub 2048
+            --ple "${LLM_MODELS:?LLM_MODELS is unset}/${MODEL_ID}/engram/DeepSeek-V4.1-Flash-1017-engram-Q6_K.gguf_file"
+            --temp 1.0 --top-p 1.0
+        )
+        MODEL_DRAFT_REPO=unsloth/DeepSeek-V4.1-Flash-1017-GGUF
+        MODEL_DRAFT_FILE=dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf
+        MODEL_DRAFT_ARGS=(--spec-type draft-dspark --spec-draft-n-max 3)
         ;;
     glm-flash)
         # GLM-5.3-Flash (320B MoE), 8-bit: ~318 GB across 8x 64 GB GPUs.
@@ -100,7 +135,7 @@ llm_preset() {
         ;;
     *)
         echo "Unknown model preset '$preset'" >&2
-        echo "Available presets: inkling2-small, inkling2-small-q8, inkling2-mini, glm-flash, qwen" >&2
+        echo "Available presets: inkling2-small, inkling2-small-q8, inkling2-mini, deepseek-v4.1-flash, glm-flash, qwen" >&2
         return 1
         ;;
     esac

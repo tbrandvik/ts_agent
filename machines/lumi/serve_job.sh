@@ -14,6 +14,11 @@ PORT=$((20000 + SLURM_JOB_ID % 20000))
 # --load-mode none: the default mmap load stalls on LUMI. Most of the
 # weights upload, then ROCm hangs in a device copy from the memory-mapped
 # Lustre file (seen with GLM-5.3-Flash: 2 h without finishing vs 4 min unmapped).
+# LLM_PARALLEL (default 1): set to 4 to give opencode parent + 3 parallel
+# subagents dedicated 128k KV-cache slots without cache thrashing.
+PARALLEL=${LLM_PARALLEL:-1}
+TOTAL_CTX=$((MODEL_CTX * PARALLEL))
+
 CMD=(
     "$LLM_ENV/llama.cpp/bin/llama-server"
     --model "$MODEL_DIR/$MODEL_FILE"
@@ -22,8 +27,8 @@ CMD=(
     --port "$PORT"
     --api-key-file "$LLM_RUNS/$SLURM_JOB_ID/api_key"
     --n-gpu-layers 999
-    --ctx-size "$MODEL_CTX"
-    --parallel 1
+    --ctx-size "$TOTAL_CTX"
+    --parallel "$PARALLEL"
     --jinja
     --load-mode none
     "${MODEL_ARGS[@]}"

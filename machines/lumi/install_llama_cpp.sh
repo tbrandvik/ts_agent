@@ -26,7 +26,8 @@ cd llama.cpp
 
 # - CMAKE_INSTALL_RPATH='$ORIGIN/../lib64': binaries find libllama*.so without
 #   LD_LIBRARY_PATH (CMake strips build-tree RPATHs on install).
-# - GPU_TARGETS=gfx90a: build only for MI250X instead of every AMD target.
+# - GPU_TARGETS=gfx90a + GGML_HIP_ROCWMMA_FATTN=ON: targets MI250X directly
+#   and enables CDNA2 matrix-core Flash Attention (~10% faster agent prefill).
 # - GGML_NATIVE=OFF: login nodes and LUMI-G compute nodes use different EPYC
 #   CPUs, so native host ISA tuning on the login node can SIGILL on compute.
 HIPCXX="$(hipconfig -l)/clang" HIP_PATH="$(hipconfig -R)" \
@@ -35,6 +36,7 @@ cmake -S . -B build \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib64' \
     -DGGML_HIP=ON \
+    -DGGML_HIP_ROCWMMA_FATTN=ON \
     -DGPU_TARGETS=gfx90a \
     -DGGML_NATIVE=OFF \
     -DLLAMA_BUILD_TESTS=OFF \
