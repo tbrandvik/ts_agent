@@ -1,0 +1,9 @@
+# Local configs that contain per-job API keys
+opencode*.json
+.llm_runs/
+
+# Build/download artifacts if someone runs locally
+build/
+*.gguf
+*.out
+.DS_Store

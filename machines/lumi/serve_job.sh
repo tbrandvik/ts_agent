@@ -1,0 +1,50 @@
+#!/bin/bash
+# Slurm batch script behind serve.sh; not meant to be submitted by hand.
+# Expects LLM_RECIPE, LLM_REPO_ROOT, LLM_PRESET, and LLM_RUNS in the environment.
+set -euo pipefail
+source "$LLM_RECIPE/env.sh"
+source "$LLM_REPO_ROOT/common/models.sh"
+llm_load_modules
+llm_preset "$LLM_PRESET"
+
+# Port derived from the job id so jobs sharing a small-g node do not clash
+# (serve.sh computes the same value).
+PORT=$((20000 + SLURM_JOB_ID % 20000))
+
+# --load-mode none: the default mmap load stalls on LUMI. Most of the
+# weights upload, then ROCm hangs in a device copy from the memory-mapped
+# Lustre file (seen with GLM-5.3-Flash: 2 h without finishing vs 4 min unmapped).
+CMD=(
+    "$LLM_ENV/llama.cpp/bin/llama-server"
+    --model "$MODEL_DIR/$MODEL_FILE"
+    --alias "$MODEL_ID"
+    --host 0.0.0.0
+    --port "$PORT"
+    --api-key-file "$LLM_RUNS/$SLURM_JOB_ID/api_key"
+    --n-gpu-layers 999
+    --ctx-size "$MODEL_CTX"
+    --parallel 1
+    --jinja
+    --load-mode none
+    "${MODEL_ARGS[@]}"
+)
+
+# Optional speculative decoding (e.g. DSpark for Inkling 2) when requested via
+# LLM_WITH_DRAFT=1 and the draft GGUF has been downloaded.
+if [ "${LLM_WITH_DRAFT:-0}" = 1 ] && [ -n "${MODEL_DRAFT_FILE:-}" ]; then
+    DRAFT_PATH="$MODEL_DIR/$MODEL_DRAFT_FILE"
+    if [ -f "$DRAFT_PATH" ]; then
+        CMD+=(--model-draft "$DRAFT_PATH" --n-gpu-layers-draft 999 "${MODEL_DRAFT_ARGS[@]}")
+    else
+        echo "Warning: LLM_WITH_DRAFT=1 but draft model not found at $DRAFT_PATH; continuing without draft." >&2
+    fi
+fi
+
+# Append any caller-supplied experimental flags (word-split intentionally).
+if [ -n "${LLM_EXTRA_ARGS:-}" ]; then
+    # shellcheck disable=SC2206
+    EXTRA=( $LLM_EXTRA_ARGS )
+    CMD+=("${EXTRA[@]}")
+fi
+
+exec srun "${CMD[@]}"
