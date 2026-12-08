@@ -9,6 +9,7 @@
 #   MODEL_VRAM_GB     Approximate minimum total GPU VRAM / unified memory in GB
 #   MODEL_CTX         Default context window in tokens
 #   MODEL_ARGS        Bash array of model-specific llama-server flags (samplers, FA, etc.)
+#   MODEL_MMPROJ      Optional vision projector filename inside MODEL_DIR (--mmproj)
 #   MODEL_DRAFT_REPO  Optional HF repo for a speculative draft model
 #   MODEL_DRAFT_FILE  Optional filename inside MODEL_DIR for the draft model
 #   MODEL_DRAFT_ARGS  Optional bash array of extra flags when draft model is enabled
@@ -21,6 +22,7 @@ llm_preset() {
     # or high for harder planning/debugging sessions.
     local reasoning=${LLM_REASONING_EFFORT:-low}
 
+    MODEL_MMPROJ=""
     MODEL_DRAFT_REPO=""
     MODEL_DRAFT_FILE=""
     MODEL_DRAFT_ARGS=()
@@ -34,8 +36,9 @@ llm_preset() {
         # ~158 GB of VRAM headroom on an 8x 64 GB node.
         MODEL_ID=inkling-2-small-ud-q4
         MODEL_REPO=unsloth/Inkling-2-Small-GGUF
-        MODEL_PATTERN='^UD-Q4_K_XL/'
+        MODEL_PATTERN='^(UD-Q4_K_XL/|mmproj-BF16\.gguf$)'
         MODEL_FILE=UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00001-of-00009.gguf
+        MODEL_MMPROJ=mmproj-BF16.gguf
         MODEL_VRAM_GB=384
         MODEL_CTX=${LLM_CTX:-131072}
         MODEL_ARGS=(
@@ -56,8 +59,9 @@ llm_preset() {
         # with ~125 GB headroom (KV cache is ~4.2 GB at 128k thanks to 40/48 SWA layers).
         MODEL_ID=inkling-2-small-q8
         MODEL_REPO=unsloth/Inkling-2-Small-GGUF
-        MODEL_PATTERN='^Q8_0/'
+        MODEL_PATTERN='^(Q8_0/|mmproj-BF16\.gguf$)'
         MODEL_FILE=Q8_0/Inkling-2-Small-Q8_0-00001-of-00009.gguf
+        MODEL_MMPROJ=mmproj-BF16.gguf
         MODEL_VRAM_GB=420
         MODEL_CTX=${LLM_CTX:-131072}
         MODEL_ARGS=(
@@ -77,8 +81,9 @@ llm_preset() {
         # Fits a single 32-64 GB GPU or Apple Silicon Mac.
         MODEL_ID=inkling-2-mini
         MODEL_REPO=unsloth/Inkling-2-Mini-GGUF
-        MODEL_PATTERN='^Inkling-2-Mini-UD-Q8_K_XL\.gguf$'
+        MODEL_PATTERN='^(Inkling-2-Mini-UD-Q8_K_XL\.gguf|mmproj-BF16\.gguf)$'
         MODEL_FILE=Inkling-2-Mini-UD-Q8_K_XL.gguf
+        MODEL_MMPROJ=mmproj-BF16.gguf
         MODEL_VRAM_GB=32
         MODEL_CTX=${LLM_CTX:-131072}
         MODEL_ARGS=(
@@ -100,8 +105,9 @@ llm_preset() {
         # 1.3 -> 23.5 t/s, no /dev/shm staging required).
         MODEL_ID=deepseek-v4.1-flash-1017
         MODEL_REPO=unsloth/DeepSeek-V4.1-Flash-1017-GGUF
-        MODEL_PATTERN='^(UD-Q8_K_XL/|engram/DeepSeek-V4\.1-Flash-1017-engram-Q6_K\.gguf_file$)'
+        MODEL_PATTERN='^(UD-Q8_K_XL/|engram/DeepSeek-V4\.1-Flash-1017-engram-Q6_K\.gguf_file$|mmproj-BF16\.gguf$)'
         MODEL_FILE=UD-Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf
+        MODEL_MMPROJ=mmproj-BF16.gguf
         MODEL_VRAM_GB=384
         MODEL_CTX=${LLM_CTX:-131072}
         MODEL_ARGS=(

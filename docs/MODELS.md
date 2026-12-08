@@ -21,6 +21,7 @@ Override defaults with environment variables before invoking `serve.sh`:
 - **`LLM_PARALLEL`** — Number of concurrent `llama-server` slots (default `1`). Set `LLM_PARALLEL=4` to let `opencode` fan out parallel subagents across multiple slots (total `--ctx-size` scales to `LLM_CTX * LLM_PARALLEL`; Inkling 2's SWA-1024 layers keep 4×128k KV cache at ~17 GiB).
 - **`LLM_REASONING_EFFORT`** — For Inkling 2 presets: `none`, `minimal`, `low` (default, 0.2), `medium` (0.7), `high` (0.9), or `xhigh` (0.99). `low` avoids long thinking blocks on routine tool calls (~1.7×–2.2× faster end-to-end turns); raise to `medium` or `high` for harder architecture/debugging sessions.
 - **`LLM_WITH_DRAFT=1`** — Load the preset's speculative drafter (download first with `./download_model.sh <preset> --with-draft`).
+- **`LLM_NO_VISION=1`** — Disable loading the preset's multimodal projector (`mmproj-BF16.gguf`, enabled automatically when present so `opencode` can read plots/images).
 - **`LLM_EXTRA_ARGS`** — Append arbitrary `llama-server` flags for experiments (e.g. `LLM_EXTRA_ARGS="--ubatch-size 512"`).
 
 ## Adding a Preset

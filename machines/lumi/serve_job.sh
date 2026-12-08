@@ -34,6 +34,12 @@ CMD=(
     "${MODEL_ARGS[@]}"
 )
 
+# Optional multimodal vision projector (--mmproj) when bundled with the preset
+# and present on disk (lets opencode inspect PNG plots/screenshots directly).
+if [ "${LLM_NO_VISION:-0}" != 1 ] && [ -n "${MODEL_MMPROJ:-}" ] && [ -f "$MODEL_DIR/$MODEL_MMPROJ" ]; then
+    CMD+=(--mmproj "$MODEL_DIR/$MODEL_MMPROJ")
+fi
+
 # Optional speculative decoding (e.g. DSpark for Inkling 2) when requested via
 # LLM_WITH_DRAFT=1 and the draft GGUF has been downloaded.
 if [ "${LLM_WITH_DRAFT:-0}" = 1 ] && [ -n "${MODEL_DRAFT_FILE:-}" ]; then
