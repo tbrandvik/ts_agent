@@ -60,16 +60,22 @@ LLM_PARALLEL=4 ./serve.sh inkling2-small                # 4x 128k slots for para
 
 - **From a LUMI login node:**
   ```bash
-  OPENCODE_CONFIG=$HOME/.llm_runs/<jobid>/opencode.json /projappl/$LLM_PROJECT/llm_env_lumi/opencode/bin/opencode
+  OPENCODE_CONFIG=$HOME/.llm_runs/<jobid>/opencode.json /projappl/$LLM_PROJECT/llm_env_lumi/opencode/bin/opencode --standalone
   ```
 - **From your laptop (with `opencode` installed locally):**
   ```bash
   scp lumi:~/.llm_runs/<jobid>/opencode.laptop.json ./opencode.lumi.json
   ssh -N -L <port>:<nidXXXXXX>:<port> lumi &
-  OPENCODE_CONFIG=./opencode.lumi.json opencode
+  OPENCODE_CONFIG=./opencode.lumi.json opencode --standalone
   ```
 
-Reprint instructions for an active job at any time with `./serve.sh connect <jobid>`, and stop the server with `scancel <jobid>`.
+To **resume an existing conversation** after restarting the Slurm server (new job ID / node / port), pass `-c` (continue last session in the current directory) or `-s <session_id>` (list IDs with `opencode session list`):
+
+```bash
+OPENCODE_CONFIG=$HOME/.llm_runs/<new_jobid>/opencode.json /projappl/$LLM_PROJECT/llm_env_lumi/opencode/bin/opencode --standalone -c
+```
+
+Always keep `--standalone` when pointing `opencode` at per-job configs (see Gotcha #9 below). Reprint instructions for an active job at any time with `./serve.sh connect <jobid>`, and stop the server with `scancel <jobid>`.
 
 ## Verified Models and Benchmarks
 
@@ -117,9 +123,10 @@ Key takeaways:
 5. **Port collisions on shared `small-g` nodes.** Ports are derived as `20000 + SLURM_JOB_ID % 20000` so concurrent `small-g` jobs on the same physical node do not collide.
 6. **Inkling 2 on HIP (`llama.cpp >= v1.1.1`).**
    - Requires `v1.1.1`+ for Inkling 2 (`#32217`), NVFP4 per-expert scales (`#32657`), HIP indexed-bias Flash Attention (`#33063`), and the CDNA `bf16` MFMA fix (`#33086`).
-   - Keep `-fa on` (required so indexed-bias attention does not materialize $O(N^2)$ tensors) and `--parallel 1` (avoids HIP multi-slot repetition bug `#33150`).
-   - Use default layer splitting (`-sm layer`), not `-sm tensor` (Inkling 2 tensor split is still WIP in `#32751`).
-   - Leave KV cache at F16: 40 of 48 layers in Inkling-2-Small use SWA-1024, so 128k context takes only ~4.2 GB of F16 KV cache across all 8 GCDs.
-   - **DSpark speculative drafter (`#33091`):** Loading the community DSpark GGUF (`dspark-Inkling-2-Small-Q8_0.gguf`) currently fails in `llama.cpp v1.1.1` with `tensor 'markov_w1.weight' has wrong shape; expected 256, 200058, got 256, 201024` (tracked upstream in `ggml-org/llama.cpp#33091`). Once fixed upstream, `serve_job.sh` already supports `LLM_WITH_DRAFT=1`.
+   - Keep `-fa on` (required so indexed-bias attention does not materialize $O(N^2)$ tensors). `LLM_PARALLEL=4` (`--parallel 4 --ctx-size 524288`) is verified clean on `Inkling-2-Small` with zero `#33150` repetition errors and lets `opencode` run parallel subagents across all 4 slots.
+   - Use default layer splitting (`-sm layer`), not `-sm tensor` (Inkling 2 tensor split speeds up prefill to 1,338 t/s, but 96 RCCL AllReduces/token cut single-stream decode in half).
+   - Leave KV cache at F16: 40 of 48 layers in Inkling-2-Small use SWA-1024, so 128k context takes only ~4.2 GB of F16 KV cache across all 8 GCDs (~17 GiB for 4×128k slots).
+   - **DSpark speculative drafter:** Community GGUFs padded to vocab 201024 fail `#33091`; a native `Q8_0` DSpark converted via `convert_hf_to_gguf.py --dspark` loads cleanly, but on 8× MI250X `-sm layer` it did not beat plain `rocWMMA` + `-ub 2048` on end-to-end agent latency.
 7. **Hugging Face multi-GB downloads.** `common/download_model.sh` forces `--http1.1` and wraps `curl -C -` in a retry loop because HF CDN occasionally drops multi-hour HTTP/2 streams with `curl: (92) HTTP/2 stream ... CANCEL`.
 8. **Why `llama.cpp` instead of vLLM on LUMI-G.** `llama.cpp` builds natively against the system `rocm/6.3.4` module in ~10 minutes with zero container overhead, while vLLM has no prebuilt `gfx90a` wheels and requires maintaining a custom Singularity/Apptainer image.
+9. **`opencode v2` background daemon (`ECONNREFUSED` after restarting a Slurm job).** By default, `opencode v2` spawns a persistent background `opencode serve --service` daemon that caches the `OPENCODE_CONFIG` from the first job it connected to. If you cancel that Slurm job and start a new one on a different port/node, launching `opencode` without `--standalone` re-attaches to the stale daemon and fails with `ECONNREFUSED`. Always pass `--standalone` (now printed by `serve.sh` and used by `smoke_test.sh`), and run `opencode service stop` if a stale daemon is already running.

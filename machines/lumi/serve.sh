@@ -108,13 +108,14 @@ cat <<EOF
 
 $MODEL_ID is serving on $NODE (job $JOBID, time left $(squeue -h -j "$JOBID" -o %L)).
 
-From a LUMI login node:
-  OPENCODE_CONFIG=$RUN/opencode.json $LLM_ENV/opencode/bin/opencode
+From a LUMI login node (--standalone ensures opencode reads this job's config):
+  OPENCODE_CONFIG=$RUN/opencode.json $LLM_ENV/opencode/bin/opencode --standalone
+  # Add -c to continue the last session in the current directory, or -s <session_id>
 
 From your own machine (with opencode installed locally):
   scp lumi:$RUN/opencode.laptop.json ./opencode.lumi.json
   ssh -N -L $PORT:$NODE:$PORT lumi &
-  OPENCODE_CONFIG=./opencode.lumi.json opencode
+  OPENCODE_CONFIG=./opencode.lumi.json opencode --standalone
 
 Smoke test:
   $REPO_ROOT/common/smoke_test.sh $RUN/opencode.json $LLM_ENV/opencode/bin/opencode

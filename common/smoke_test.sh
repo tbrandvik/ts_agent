@@ -96,7 +96,7 @@ PY
 
 (
     cd "$TMP"
-    OPENCODE_CONFIG="$CONFIG" "$OPENCODE_BIN" run \
+    OPENCODE_CONFIG="$CONFIG" "$OPENCODE_BIN" run --standalone \
         "Read calc.py and test_calc.py, fix the bug in calc.py, and verify with python3 test_calc.py."
 )
 
