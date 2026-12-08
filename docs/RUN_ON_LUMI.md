@@ -78,6 +78,7 @@ Every entry below was verified end-to-end through `opencode run` on a file read-
 | Preset | Model | Quant | Weights | Allocation | VRAM used | Load time | 14.4k Prefill | Generation | Date |
 |---|---|---|---:|---|---:|---:|---:|---:|---|
 | `inkling2-small` | Inkling-2-Small (594B MoE / 17B active) | `UD-Q4_K_XL` | 330 GiB (354 GB) | `standard-g` (8 GCDs) | 354 / 512 GiB | 3m 57s | **581 tok/s** (`-ub 2048`, `rocWMMA`) | 26 tok/s (36.5 combined @ `-np 4`) | 2026-12-07 |
+| `deepseek-v4.1-flash` | DeepSeek-V4.1-Flash-1017 (MoE + Engram) | `UD-Q8_K_XL` + `Q6_K` Engram | 473 + 151 GiB | `standard-g` (8 GCDs) | 330 / 512 GiB (+176 GiB RAM) | 7m 09s | **374 tok/s** (`--lazy-mode off --no-host`) | **23.5 tok/s** (23.1 agent avg) | 2026-12-08 |
 | `glm-flash` | GLM-5.3-Flash (320B MoE) | `Q8_0` | 318 GB | `standard-g` (8 GCDs) | — | ~4 min | ~1000 tok/s | ~24 tok/s | 2026-11-19 |
 | `qwen` | Qwen3.8-27B | `UD-Q8_K_XL` | 30 GB | `small-g` (1 GCD) | — | <1 min | ~890 tok/s | ~28 tok/s | 2026-11-19 |
 
@@ -94,12 +95,15 @@ All variants below were benchmarked on the same real multi-step `opencode` CFD p
 | `-sm tensor` + RCCL (`-ub 2048`) | PR `#32751` + `RCCL` + `rocWMMA` + 1D gather upload, no DSpark | 8m 44s | **1,338 t/s** | **722 t/s** | 13.9 t/s | 514 s (8m 34s) |
 | `-sm tensor` + RCCL + DSpark (`-ub 512`) | PR `#32751` + `RCCL` + `rocWMMA` + DSpark (`n_max=7`) | 7m 37s | 903 t/s | 466 t/s | 33.4 med / 46.9 max (26.7 avg) | 288 s (4m 48s) |
 | Parallel subagents (`LLM_PARALLEL=4`) | `rocWMMA` + tuned + `--parallel 4 --ctx-size 524288` | 4m 07s | — | — | **36.5 t/s combined** (4× 11.3) | Verified 4/4 active slots |
+| `DeepSeek-V4.1-Flash` (lazy Lustre) | `UD-Q8_K_XL` + `--ple Q6_K`, `--lazy-mode auto` (default) | 4m 12s | 245 t/s | — | 1.3 t/s | Throttled by Lustre I/O |
+| **`DeepSeek-V4.1-Flash` (RAM Engram, default)** | `UD-Q8_K_XL` + `--ple Q6_K`, **`--lazy-mode off --no-host`**, `-ub 2048` | 7m 09s | **374 t/s** | 186 t/s | **23.5 t/s** (23.1 agent) | **18× faster decode** (176/503 GiB RAM) |
+| `DeepSeek-V4.1-Flash` + DSpark | Same + `dspark Q8_0` (`n_max=3`, `-ngld 999`) | 7m 12s | 372 t/s | — | **28.9 t/s** (89.4% acc, synth) | ROCm GPU fault on multi-turn slot reuse |
 
 Key takeaways:
 - **`-ub 2048` + `rocWMMA` + `--no-reasoning-preserve` + `effort=low` is the best default** (**2.19× faster** end-to-end than baseline on stock `llama.cpp v1.1.1`). At `-ub 2048`, each of Inkling-2-Small's 384 experts sees ~43 tokens/pass instead of ~11, saturating MI250X MFMA units.
 - **Why `-sm tensor` didn't beat `-sm layer` for single-user decode:** 8-way Tensor Parallelism over RCCL/XGMI boosted prefill to **1,338 tok/s**, but 96 AllReduces per single token dropped `batch=1` decode to **13.9 tok/s** (only DSpark verification bursts amortized it back up to 33–47 tok/s).
 - **Parallel subagents (`LLM_PARALLEL=4`):** Verified clean on `Inkling-2-Small` with zero `#33150` repetition errors; `opencode` fans out parallel Explore subagents across all 4 slots simultaneously.
-- **Note on `DeepSeek-V4.1-Flash-1017` (`--ple` Engram table):** Its 151 GiB `Q6_K` Engram table loads with `TENSOR_READ_LAZY` directly from Lustre, causing random per-token Lustre lookups that throttle decode to **~1.3 tok/s** unless the Engram file is staged to compute-node RAM (`/dev/shm`) first.
+- **`DeepSeek-V4.1-Flash-1017` Engram fix (`--lazy-mode off --no-host`):** By default, `--lazy-mode auto` forces tensors >4 GiB (`per_layer_token_embd.weight`) to `mmap` + random per-token Lustre reads (`1.3 tok/s`), even under `--load-mode none`. Adding `--lazy-mode off --no-host` (now the default in `common/models.sh`) reads the 151 GiB `Q6_K` Engram table sequentially into regular host CPU RAM once at startup (`176 / 503 GiB` RAM used), unlocking **23.5 tok/s decode (18× faster)** and **374 tok/s prefill** with zero `/dev/shm` staging required. Leave DSpark off on ROCm for now (`LLM_WITH_DRAFT=1` hits a GPU memory access fault on multi-turn slot reuse in `v1.1.1`).
 
 ## LUMI-G & MI250X Gotchas
 

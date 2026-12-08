@@ -92,11 +92,12 @@ llm_preset() {
         ;;
     deepseek-v4.1-flash)
         # DeepSeek-V4.1-Flash-1017 (UD-Q8_K_XL): ~330 GiB VRAM across 8x 64 GiB
-        # GPUs + external Q6_K Engram table (151 GiB, TENSOR_READ_LAZY via --ple
-        # so stock llama.cpp v1.1.1 does not hit the MXFP8 f8_e4m3 scale check).
-        # Note: TENSOR_READ_LAZY issues random per-token reads to the Engram
-        # file; on shared parallel filesystems (e.g. Lustre) decode drops to
-        # ~1.3 t/s unless the Engram file is staged to local NVMe or /dev/shm.
+        # GPUs + 151 GiB external Q6_K Engram table (--ple avoids the MXFP8
+        # f8_e4m3 scale check in stock llama.cpp v1.1.1).
+        # --lazy-mode off --no-host loads the 151 GiB Engram table sequentially
+        # into regular host CPU RAM once at startup (~176/503 GiB RAM on LUMI
+        # standard-g) instead of lazy per-token Lustre reads (18x faster decode:
+        # 1.3 -> 23.5 t/s, no /dev/shm staging required).
         MODEL_ID=deepseek-v4.1-flash-1017
         MODEL_REPO=unsloth/DeepSeek-V4.1-Flash-1017-GGUF
         MODEL_PATTERN='^(UD-Q8_K_XL/|engram/DeepSeek-V4\.1-Flash-1017-engram-Q6_K\.gguf_file$)'
@@ -106,12 +107,18 @@ llm_preset() {
         MODEL_ARGS=(
             -fa on
             -ub 2048
+            --lazy-mode off
+            --no-host
+            --no-reasoning-preserve
             --ple "${LLM_MODELS:?LLM_MODELS is unset}/${MODEL_ID}/engram/DeepSeek-V4.1-Flash-1017-engram-Q6_K.gguf_file"
             --temp 1.0 --top-p 1.0
         )
+        # Opt-in via LLM_WITH_DRAFT=1 (reaches ~28.9 t/s / 89% accept on synth
+        # decode, but currently hits a ROCm GPU memory fault on multi-turn slot
+        # reuse in llama.cpp v1.1.1 — leave off by default on AMD GPUs).
         MODEL_DRAFT_REPO=unsloth/DeepSeek-V4.1-Flash-1017-GGUF
         MODEL_DRAFT_FILE=dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf
-        MODEL_DRAFT_ARGS=(--spec-type draft-dspark --spec-draft-n-max 3)
+        MODEL_DRAFT_ARGS=(--spec-type draft-dspark --spec-draft-n-max 3 -ngld 999)
         ;;
     glm-flash)
         # GLM-5.3-Flash (320B MoE), 8-bit: ~318 GB across 8x 64 GB GPUs.

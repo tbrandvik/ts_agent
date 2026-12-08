@@ -7,7 +7,7 @@ All presets live in [common/models.sh](../common/models.sh) and are shared acros
 | `inkling2-small` | Inkling-2-Small (594B / 17B active) | `UD-Q4_K_XL` | 330 GiB (354 GB) | ~384 GB | 131,072 | Bit-exact native NVFP4 experts; verified on LUMI `standard-g` |
 | `inkling2-small-q8` | Inkling-2-Small (594B / 17B active) | `Q8_0` | 387 GB | ~420 GB | 131,072 | Bit-exact native NVFP4 experts + 8-bit rest |
 | `inkling2-mini` | Inkling-2-Mini (26.4B / 5.4B active, looped) | `UD-Q8_K_XL` | 21 GB | ~32 GB | 131,072 | Single GPU or Apple Silicon Mac |
-| `deepseek-v4.1-flash` | DeepSeek-V4.1-Flash-1017 (MoE + Engram) | `UD-Q8_K_XL` + `Q6_K` Engram | 473 + 151 GiB | ~384 GB + 160 GB RAM/NVMe | 131,072 | Needs local NVMe or `/dev/shm` for fast `--ple` Engram reads (~1.3 t/s on Lustre) |
+| `deepseek-v4.1-flash` | DeepSeek-V4.1-Flash-1017 (MoE + Engram) | `UD-Q8_K_XL` + `Q6_K` Engram | 473 + 151 GiB | ~384 GB VRAM + 180 GB RAM | 131,072 | Verified on LUMI `standard-g`; uses `--lazy-mode off --no-host` to keep Engram in host RAM (23.5 t/s decode) |
 | `glm-flash` | GLM-5.3-Flash (320B MoE) | `Q8_0` | 318 GB | ~384 GB | 131,072 | Verified on LUMI `standard-g` |
 | `qwen` | Qwen3.8-27B | `UD-Q8_K_XL` | 30 GB | ~48 GB | 131,072 | Verified on LUMI `small-g` (1 GCD) |
 
