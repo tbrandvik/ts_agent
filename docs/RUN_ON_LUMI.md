@@ -37,7 +37,7 @@ cd machines/lumi
 ```
 
 The build loads `LUMI/25.03`, `partition/G`, `PrgEnv-gnu`, `rocm/6.3.4`, and `buildtools`, and compiles `llama.cpp` with:
-- `-DGGML_HIP=ON -DGGML_HIP_ROCWMMA_FATTN=ON -DGPU_TARGETS=gfx90a` — targets MI250X directly and enables CDNA2 matrix-core Flash Attention.
+- `-DGGML_HIP=ON -DGPU_TARGETS=gfx90a` — targets MI250X directly (CDNA2 MFMA FlashAttention, `GGML_HIP_MMQ_MFMA`, and `GGML_HIP_GRAPHS` are enabled automatically in `llama.cpp >= v1.1.1`).
 - `-DGGML_NATIVE=OFF` — LUMI login and compute nodes use different EPYC CPUs; native host tuning on a login node can trap with `SIGILL` on compute nodes.
 - `-DCMAKE_INSTALL_RPATH='$ORIGIN/../lib64'` — binaries locate their own shared libraries without `LD_LIBRARY_PATH`.
 
@@ -54,6 +54,7 @@ Extra arguments are forwarded directly to `sbatch` (default walltime is `08:00:0
 ./serve.sh inkling2-small --time=24:00:00
 LLM_REASONING_EFFORT=medium ./serve.sh inkling2-small   # default is low (0.2); medium is 0.7
 LLM_PARALLEL=4 ./serve.sh inkling2-small                # 4x 128k slots for parallel opencode subagents
+LLM_SUBAGENT_MODEL=inkling2-mini ./serve.sh inkling2-small --time=24:00:00  # Dual-model: Small (GCDs 0-6) + Mini (GCD 7)
 ```
 
 `serve.sh` submits the job, waits for `/health` to return `200`, generates user-only (`umask 077`) `opencode` configs in `$HOME/.llm_runs/<jobid>`, and prints the exact commands for both connection modes:
@@ -83,7 +84,8 @@ Every entry below was verified end-to-end through `opencode run` on a file read-
 
 | Preset | Model | Quant | Weights | Allocation | VRAM used | Load time | 14.4k Prefill | Generation | Date |
 |---|---|---|---:|---|---:|---:|---:|---:|---|
-| `inkling2-small` | Inkling-2-Small (594B MoE / 17B active) | `UD-Q4_K_XL` | 330 GiB (354 GB) | `standard-g` (8 GCDs) | 354 / 512 GiB | 3m 57s | **581 tok/s** (`-ub 2048`, `rocWMMA`) | 26 tok/s (36.5 combined @ `-np 4`) | 2026-12-07 |
+| `inkling2-small` | Inkling-2-Small (594B MoE / 17B active) | `UD-Q4_K_XL` + `mmproj` | 331 GiB | `standard-g` (7–8 GCDs) | 354 / 512 GiB | 3m 55s | **579–581 tok/s** (`-ub 2048`) | **26.8 tok/s** (36.5 combined @ `-np 4`) | 2026-12-08 |
+| `inkling2-mini` | Inkling-2-Mini (26.4B / 5.4B active, looped) | `UD-Q8_K_XL` + `mmproj` | 22 GiB | `small-g` (1 GCD) or GCD 7 | 41.7 / 64 GiB (`-np 4`) | **49 s** | **1,444 tok/s** | **40.0 tok/s** (**63.5 combined @ `-np 4`**) | 2026-12-08 |
 | `deepseek-v4.1-flash` | DeepSeek-V4.1-Flash-1017 (MoE + Engram) | `UD-Q8_K_XL` + `Q6_K` Engram | 473 + 151 GiB | `standard-g` (8 GCDs) | 330 / 512 GiB (+176 GiB RAM) | 7m 09s | **374 tok/s** (`--lazy-mode off --no-host`) | **23.5 tok/s** (23.1 agent avg) | 2026-12-08 |
 | `glm-flash` | GLM-5.3-Flash (320B MoE) | `Q8_0` | 318 GB | `standard-g` (8 GCDs) | — | ~4 min | ~1000 tok/s | ~24 tok/s | 2026-11-19 |
 | `qwen` | Qwen3.8-27B | `UD-Q8_K_XL` | 30 GB | `small-g` (1 GCD) | — | <1 min | ~890 tok/s | ~28 tok/s | 2026-11-19 |
@@ -100,7 +102,10 @@ All variants below were benchmarked on the same real multi-step `opencode` CFD p
 | Native DSpark (`-sm layer`) | `v1.1.1` + converted `Q8_0` DSpark (`n_max=3`), `-ub 2048`, `effort=low` | 4m 07s | 504 t/s | 353 t/s | 25.6 t/s | 404 s (6m 44s) |
 | `-sm tensor` + RCCL (`-ub 2048`) | PR `#32751` + `RCCL` + `rocWMMA` + 1D gather upload, no DSpark | 8m 44s | **1,338 t/s** | **722 t/s** | 13.9 t/s | 514 s (8m 34s) |
 | `-sm tensor` + RCCL + DSpark (`-ub 512`) | PR `#32751` + `RCCL` + `rocWMMA` + DSpark (`n_max=7`) | 7m 37s | 903 t/s | 466 t/s | 33.4 med / 46.9 max (26.7 avg) | 288 s (4m 48s) |
-| Parallel subagents (`LLM_PARALLEL=4`) | `rocWMMA` + tuned + `--parallel 4 --ctx-size 524288` | 4m 07s | — | — | **36.5 t/s combined** (4× 11.3) | Verified 4/4 active slots |
+| Parallel subagents (`LLM_PARALLEL=4`) | Tuned + `--parallel 4 --ctx-size 524288` | 4m 07s | — | — | **36.5 t/s combined** (4× 11.3) | Verified 4/4 active slots |
+| **Dual-model (`LLM_SUBAGENT_MODEL=inkling2-mini`)** | `Small` on GCDs 0–6 + `Mini` (`-np 4`) on GCD 7, `master` + PR `#34098` | 3m 55s + 32s | **579** (`Small`) / **1,444** (`Mini`) | — | **26.8** (`Small`) + **63.5** (`Mini` 4-way) | **True parallel GPUs**, zero contention |
+| `Small` + DSpark `n_max=7` (`probabilistic` / `FORCE_MMQ`) | `master`, `-sm layer`, `n_max=7`, stock vs `FORCE_MMQ` | 4m 00s | — | — | 15.4 / 16.2 t/s (32–54% acc) | Slower than plain (do not enable) |
+| `Mini` + DSpark `n_max=7` (`probabilistic`) | `master` + PR `#34098`, GCD 7 | 12 s | 1,444 t/s | — | 21.1 t/s (26.7% acc) | Slower than plain `40.0 t/s` |
 | `DeepSeek-V4.1-Flash` (lazy Lustre) | `UD-Q8_K_XL` + `--ple Q6_K`, `--lazy-mode auto` (default) | 4m 12s | 245 t/s | — | 1.3 t/s | Throttled by Lustre I/O |
 | **`DeepSeek-V4.1-Flash` (RAM Engram, default)** | `UD-Q8_K_XL` + `--ple Q6_K`, **`--lazy-mode off --no-host`**, `-ub 2048` | 7m 09s | **374 t/s** | 186 t/s | **23.5 t/s** (23.1 agent) | **18× faster decode** (176/503 GiB RAM) |
 | `DeepSeek-V4.1-Flash` + DSpark | Same + `dspark Q8_0` (`n_max=3`, `-ngld 999`) | 7m 12s | 372 t/s | — | **28.9 t/s** (89.4% acc, synth) | ROCm GPU fault on multi-turn slot reuse |

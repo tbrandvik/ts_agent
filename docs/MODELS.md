@@ -19,6 +19,7 @@ Override defaults with environment variables before invoking `serve.sh`:
 
 - **`LLM_CTX`** — Override per-slot context window (e.g. `LLM_CTX=262144 ./serve.sh inkling2-small`).
 - **`LLM_PARALLEL`** — Number of concurrent `llama-server` slots (default `1`). Set `LLM_PARALLEL=4` to let `opencode` fan out parallel subagents across multiple slots (total `--ctx-size` scales to `LLM_CTX * LLM_PARALLEL`; Inkling 2's SWA-1024 layers keep 4×128k KV cache at ~17 GiB).
+- **`LLM_SUBAGENT_MODEL`** — Dual-model single-node mode on LUMI `standard-g` (e.g. `LLM_SUBAGENT_MODEL=inkling2-mini`): runs the primary model (`inkling2-small`) on GCDs 0–6 and a fast dedicated subagent model (`inkling2-mini` with `--parallel 4`) on GCD 7, wiring `opencode`'s `explore` subagents and `small_model` (titles/compaction) to GCD 7 with zero contention. Set `LLM_SUBAGENT_GENERAL=1` to also route `general` subagents to the mini model.
 - **`LLM_REASONING_EFFORT`** — For Inkling 2 presets: `none`, `minimal`, `low` (default, 0.2), `medium` (0.7), `high` (0.9), or `xhigh` (0.99). `low` avoids long thinking blocks on routine tool calls (~1.7×–2.2× faster end-to-end turns); raise to `medium` or `high` for harder architecture/debugging sessions.
 - **`LLM_WITH_DRAFT=1`** — Load the preset's speculative drafter (download first with `./download_model.sh <preset> --with-draft`).
 - **`LLM_NO_VISION=1`** — Disable loading the preset's multimodal projector (`mmproj-BF16.gguf`, enabled automatically when present so `opencode` can read plots/images).
