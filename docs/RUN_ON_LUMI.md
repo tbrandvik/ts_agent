@@ -76,7 +76,27 @@ To **resume an existing conversation** after restarting the Slurm server (new jo
 OPENCODE_CONFIG=$HOME/.llm_runs/<new_jobid>/opencode.json /projappl/$LLM_PROJECT/llm_env_lumi/opencode/bin/opencode --standalone -c
 ```
 
-Always keep `--standalone` when pointing `opencode` at per-job configs (see Gotcha #9 below). Reprint instructions for an active job at any time with `./serve.sh connect <jobid>`, and stop the server with `scancel <jobid>`.
+Always keep `--standalone` when pointing `opencode` at per-job configs (see Gotcha #9 below). Generated configs include a `600000 ms` (10 min) HTTP timeout so resuming large (~100k-token) sessions over a cold KV cache does not time out. Reprint instructions for an active job at any time with `./serve.sh connect <jobid>`, and stop the server with `scancel <jobid>`.
+
+### Dual-Model Mode (`Inkling-2-Small` + `Inkling-2-Mini`) & `opencode` Tips
+
+On an 8-GCD `standard-g` node, `LLM_SUBAGENT_MODEL=inkling2-mini` runs both models simultaneously on separate physical GCDs at zero extra billing cost:
+- **GCDs 0–6 (`:PORT`):** `Inkling-2-Small` + vision (`mmproj-BF16.gguf`) for your main `build`/`plan` session (`~26.8 tok/s`).
+- **GCD 7 (`:PORT+1`):** `Inkling-2-Mini` + vision with 4 parallel slots (`1,444 tok/s` prefill, `40 tok/s` single / `63.5 tok/s` 4-way combined).
+
+How to make the most of it inside `opencode` (`v2.4.5`, leader key **`Ctrl+X`**):
+- **Automatic background offload (`small_model`):** Session titles, summaries, and context compaction run on `Inkling-2-Mini` automatically without touching `Inkling-2-Small`'s GPUs.
+- **Parallel subagents (`explore`):** Nudge `Inkling-2-Small` to delegate searches (e.g. *"Use parallel `explore` subagents to inspect X, Y, and Z"*) or invoke `@explore <question>` directly. Each subagent starts with a tiny ~2k-token context (~2 s prefill) and runs on GCD 7.
+- **Switching models mid-session:** Press **`Ctrl+X` then `m`** (or **`F2`**) to flip between `inkling-2-small-ud-q4` and `inkling-2-mini`. Keep `Inkling-2-Small` active for complex debugging/plotting and use `Mini` for fast searches and simple edits.
+- **Seeing more of what `opencode` is doing:**
+  - **`Ctrl+P`** (Command Palette) → `Cycle transcript verbosity` (expand full tool outputs), `Toggle related tool call grouping` (show every read/grep individually), `Toggle thinking blocks visibility`.
+  - **`Ctrl+X` then `b`** (sidebar: context %, files, todos), **`Ctrl+X` then `t`** (terminal pane), **`Ctrl+X` then `c`** (compact long context), **`Ctrl+X` then `u`** (undo last turn).
+  - **`Down` / `Left` / `Right` / `Up`** to jump into and inspect running child subagent sessions live.
+- **Live tok/s & slot monitor (in a second terminal):**
+  ```bash
+  srun --jobid=<jobid> --overlap --ntasks=1 tail -f /scratch/$LLM_PROJECT/llm_runs/slurm-<jobid>.out
+  ```
+- **Optional bleeding-edge build:** `install_llama_cpp.sh` pins `LLAMA_REF=v1.1.1` by default; pass `LLAMA_REF=master ./install_llama_cpp.sh` to pick up newer upstream HIP/Inkling commits.
 
 ## Verified Models and Benchmarks
 

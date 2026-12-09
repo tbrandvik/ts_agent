@@ -32,13 +32,15 @@ export LLM_PROJECT=project_XXXXXXXXX
 # One-time setup
 ./install_llama_cpp.sh
 ./install_opencode.sh
-./download_model.sh inkling2-small
+./download_model.sh inkling2-small        # includes mmproj-BF16.gguf for vision
+./download_model.sh inkling2-mini         # optional 22 GiB fast subagent model
 
-# Serve on a compute node and print exact opencode connect commands
-./serve.sh inkling2-small
+# Serve on a compute node (single-model or dual-model Small + Mini on 1 node)
+./serve.sh inkling2-small --time=24:00:00
+LLM_SUBAGENT_MODEL=inkling2-mini ./serve.sh inkling2-small --time=24:00:00
 ```
 
-Once the model finishes loading, `serve.sh` writes a user-only `opencode.json` (plus a laptop variant for SSH tunneling) and prints the exact command to start `opencode` from a login node or your laptop.
+Once the model finishes loading, `serve.sh` writes a user-only `opencode.json` (plus a laptop variant for SSH tunneling) and prints the exact `--standalone` command to start or resume `opencode` from a login node or your laptop.
 
 ## Repository Layout
 

@@ -51,15 +51,18 @@ build_server_cmd() {
 
 if [ -n "${LLM_SUBAGENT_MODEL:-}" ]; then
     # Dual-model single-node mode on standard-g (8 GCDs):
-    #   GCDs 0-6 -> primary model (PORT), with slightly lighter split on GCDs 5-6
-    #               to accommodate heavier top layers + output head.
+    #   GCDs 0-6 -> primary model (PORT); equal 7-GCD split keeps every GCD
+    #               <= 61.7 / 64 GiB with Inkling-2-Small + mmproj + 2 slots.
     #   GCD  7   -> fast subagent model (PORT+1) with 4 parallel slots.
     MAIN_PARALLEL=${LLM_PARALLEL:-2}
     SUB_PARALLEL=${LLM_SUBAGENT_PARALLEL:-4}
     SUB_PORT=$((PORT + 1))
 
     build_server_cmd "$LLM_PRESET" "$PORT" "$MAIN_PARALLEL"
-    MAIN_CMD=("${CMD[@]}" --tensor-split 15,15,15,15,15,13,12)
+    MAIN_CMD=("${CMD[@]}")
+    if [ -n "${LLM_TENSOR_SPLIT:-}" ]; then
+        MAIN_CMD+=(--tensor-split "$LLM_TENSOR_SPLIT")
+    fi
     if [ -n "${LLM_EXTRA_ARGS:-}" ]; then
         # shellcheck disable=SC2206
         EXTRA=( $LLM_EXTRA_ARGS )
